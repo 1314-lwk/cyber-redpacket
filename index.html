@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#050406">
+<title>赛博红包 · 金雨机</title>
+<style>
+  :root{
+    --gold:#ffc94a;
+    --gold-dim:#b98a2a;
+    --red:#a3101a;
+    --ink:#f6e2b6;
+  }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{
+    margin:0; height:100%; overflow:hidden; background:#050406;
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    color:var(--ink);
+    user-select:none;
+  }
+  #rp-stage{ position:fixed; inset:0; z-index:1; }
+  #rp-stage canvas{ display:block; }
+
+  /* 顶部标题 */
+  #rp-top{
+    position:fixed; top:calc(14px + env(safe-area-inset-top)); left:0; right:0;
+    z-index:20; text-align:center; pointer-events:none;
+  }
+  #rp-top b{
+    display:block; font-size:13px; letter-spacing:.42em; font-weight:600;
+    color:var(--gold); text-shadow:0 0 18px rgba(255,201,74,.55);
+  }
+  #rp-top span{
+    display:block; margin-top:6px; font-size:10px; letter-spacing:.24em;
+    color:rgba(246,226,182,.42);
+  }
+
+  /* 底部提示 */
+  #rp-hint{
+    position:fixed; left:0; right:0; bottom:calc(96px + env(safe-area-inset-bottom));
+    z-index:20; text-align:center; font-size:12px; letter-spacing:.22em;
+    color:rgba(246,226,182,.72); pointer-events:none;
+    transition:opacity .3s ease;
+  }
+
+  /* 调试：手型读数，极小，不占视觉 */
+  #rp-dbg{
+    position:fixed; left:12px; bottom:calc(12px + env(safe-area-inset-bottom));
+    z-index:20; font:10px/1.4 ui-monospace,Consolas,monospace;
+    color:rgba(246,226,182,.34); letter-spacing:.04em; pointer-events:none;
+    max-width:52vw;
+  }
+
+  /* 五个兜底按钮：竖屏底部一排 */
+  #rp-pad{
+    position:fixed; left:0; right:0; bottom:calc(28px + env(safe-area-inset-bottom));
+    z-index:22; display:flex; justify-content:center; gap:8px; padding:0 12px;
+  }
+  #rp-pad button{
+    flex:1 1 0; max-width:92px; padding:11px 0;
+    border:1px solid rgba(255,201,74,.34);
+    background:rgba(12,4,6,.66);
+    color:rgba(246,226,182,.82);
+    font:600 11px/1 "PingFang SC",system-ui,sans-serif;
+    letter-spacing:.1em; cursor:pointer;
+    clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px);
+    backdrop-filter:blur(6px);
+    transition:border-color .2s, color .2s, box-shadow .2s;
+  }
+  #rp-pad button:active{
+    color:#fff; border-color:var(--gold);
+    box-shadow:0 0 22px -6px rgba(255,201,74,.9);
+  }
+
+  /* 票据卡 */
+  #rp-card{
+    /* 配色变量由 JS 每次抽卡时改写，样式表只负责布局 */
+    --c1:#2a070c; --c2:#1a0407; --c3:#2e070d;
+    --line:#ffc94a; --ink:#ffe9ad; --sub:rgba(246,226,182,.66);
+    --glow:rgba(255,160,60,.38);
+    --chip:#fff3d6; --chipInk:#2a1408;
+    --tsh:0 0 26px rgba(255,180,70,.65), 0 3px 0 rgba(0,0,0,.5);
+    position:fixed; left:50%; top:50%; z-index:31;
+    width:min(86vw, 400px, 62vh); aspect-ratio:5/7.2;
+    transform:translate(-50%,-50%) scale(.72) rotateX(16deg) rotateY(-10deg);
+    opacity:0; visibility:hidden; pointer-events:none;
+    transition:transform .62s cubic-bezier(.16,1,.3,1);
+    perspective:900px;
+    will-change:transform, opacity;
+  }
+  #rp-card.on{ opacity:1; visibility:visible; transform:translate(-50%,-50%) scale(1) rotateX(0) rotateY(0); }
+  #rp-card.out{ opacity:0; visibility:hidden; transform:translate(-50%,-46%) scale(.9) rotateX(-8deg); }
+
+  #rp-card .egg-glow{
+    position:absolute; inset:-9px; z-index:-1; opacity:0;
+    background:conic-gradient(from 0deg,#ff5c8a,#ffd166,#7cf6a0,#4fd8ff,#b48bff,#ff5c8a);
+    filter:blur(17px);
+    transition:opacity .5s ease;
+  }
+  #rp-card.egg .egg-glow{ opacity:.95; animation:hueSpin 7s linear infinite; }
+  @keyframes hueSpin{
+    from{ filter:blur(17px) hue-rotate(0deg); }
+    to{ filter:blur(17px) hue-rotate(360deg); }
+  }
+  #rp-card.egg .paper{ border-color:rgba(255,255,255,.9); }
+  #rp-card.egg .seal{ color:var(--ink); border-color:var(--line); opacity:1; }
+
+  #rp-card .paper{
+    position:absolute; inset:0;
+    background:
+      radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.16), transparent 62%),
+      linear-gradient(170deg, var(--c1) 0%, var(--c2) 52%, var(--c3) 100%);
+    border:1px solid var(--line);
+    box-shadow:
+      0 0 0 6px rgba(12,3,5,.9),
+      0 26px 60px -18px rgba(0,0,0,.9),
+      0 0 42px -12px var(--glow);
+    clip-path:polygon(0 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%);
+    display:flex; flex-direction:column; align-items:center;
+    padding:8% 7% 11%;
+  }
+  #rp-card .paper::after{
+    content:''; position:absolute; inset:0; pointer-events:none;
+    background:repeating-linear-gradient(to bottom, rgba(255,255,255,.045) 0 1px, transparent 1px 4px);
+    opacity:.5;
+  }
+  #rp-card .seal{
+    font:700 13px/1 ui-monospace,monospace; letter-spacing:.22em;
+    color:var(--line); opacity:.92; text-transform:uppercase;
+    padding:5px 9px; border:1px solid var(--line);
+    transform:rotate(-1.2deg);
+  }
+  #rp-card .amt{
+    margin-top:auto; margin-bottom:0;
+    font:700 clamp(36px,10.4vw,56px)/1.05 "Times New Roman",serif;
+    color:var(--ink); letter-spacing:.02em;
+    text-shadow:var(--tsh);
+    text-align:center; word-break:break-all;
+  }
+  #rp-card .amt.small{
+    font-family:"PingFang SC",system-ui,sans-serif;
+    font-size:clamp(21px,6vw,29px); letter-spacing:.04em;
+    line-height:1.45; padding:0 2%;
+  }
+  #rp-card .amt.quote{
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    font-size:clamp(20px,5.2vw,25px);
+    line-height:1.55; letter-spacing:.02em; font-weight:600;
+    color:var(--ink); text-shadow:var(--tsh);
+    word-break:break-all;
+  }
+  #rp-card .sub{
+    margin-top:13px; padding:7px 14px;
+    font-size:16px; font-weight:700; letter-spacing:.03em; line-height:1.5;
+    color:var(--chipInk); background:var(--chip);
+    text-align:center; max-width:100%;
+    clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px);
+  }
+  #rp-card .rule{
+    width:100%; height:1px; margin:16px 0 10px;
+    background:linear-gradient(90deg,transparent,var(--line),transparent);
+    opacity:.55;
+  }
+  #rp-card .note{
+    margin-top:12px; width:100%; padding:10px 12px;
+    font-size:14px; font-weight:600; letter-spacing:.01em; line-height:1.6;
+    text-align:center;
+    color:var(--chipInk); background:var(--chip);
+    clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%);
+  }
+  #rp-card .head{
+    display:flex; align-items:flex-start; justify-content:flex-start;
+    gap:8px; width:100%;
+  }
+  #rp-card .kamo{
+    position:static; margin:16px auto 0; align-self:center;
+    transform:rotate(-5deg);
+    font-size:52px; line-height:1; letter-spacing:.02em;
+    color:var(--line); opacity:.95;
+    text-shadow:0 0 22px var(--glow), 0 0 46px var(--glow);
+    pointer-events:none; white-space:nowrap;
+  }
+  #rp-card .sticker{
+    margin-top:15px; margin-bottom:2px; font-size:22px; letter-spacing:.26em; line-height:1.75;
+    text-align:center; opacity:.95;
+  }
+  #rp-card .serial{
+    margin-top:12px; font:700 11px/1 ui-monospace,monospace;
+    letter-spacing:.2em; color:var(--line); opacity:.88; text-align:center;
+  }
+
+  #rp-card .kamo2{
+    margin-top:9px; font-size:22px; letter-spacing:.04em;
+    color:var(--line); opacity:.78; text-align:center;
+  }
+
+  #rp-card .tear{
+    position:absolute; left:0; right:0; bottom:0; height:14px;
+    background:
+      radial-gradient(circle at 6px 0, transparent 5px, #120306 6px) 0 0/12px 14px repeat-x;
+  }
+
+  /* 抽中红包：碎片炸开 + 中心闪光（每抽一次都放，卡片的入场只是第二层） */
+  #rp-cardburst{ position:fixed; inset:0; z-index:29; pointer-events:none; overflow:hidden; }
+  #rp-cardburst .sh{
+    position:absolute; left:50%; top:50%; width:30px; height:42px; margin:-21px 0 0 -15px;
+    border:1px solid rgba(255,201,74,.72);
+    box-shadow:0 0 16px rgba(255,130,60,.55);
+    opacity:0; will-change:transform,opacity;
+    animation:shardFly .8s cubic-bezier(.15,.7,.3,1) forwards;
+  }
+  #rp-cardburst .ring{
+    position:absolute; left:50%; top:50%;
+    border:2px solid rgba(255,201,74,.95); border-radius:12px;
+    box-shadow:0 0 30px rgba(255,150,60,.6), inset 0 0 30px rgba(255,150,60,.35);
+    opacity:0; animation:ringOut .6s cubic-bezier(.1,.7,.3,1) forwards;
+  }
+  @keyframes ringOut{
+    0%{ opacity:.95; transform:scale(.97); }
+    100%{ opacity:0; transform:scale(1.62); }
+  }
+  @keyframes shardFly{
+    0%{ opacity:0; transform:translate(var(--x0),var(--y0)) rotate(0deg) scale(.45); }
+    12%{ opacity:1; }
+    100%{ opacity:0; transform:translate(var(--x1),var(--y1)) rotate(var(--rot)) scale(.72); }
+  }
+  #rp-cardburst .cf{
+    position:absolute; left:50%; top:50%; width:360px; height:360px; margin:-180px 0 0 -180px;
+    border-radius:50%; mix-blend-mode:screen; opacity:0;
+    background:radial-gradient(circle, rgba(255,246,214,.92), rgba(255,150,60,.34) 42%, transparent 68%);
+    animation:cfOut .46s ease-out forwards;
+  }
+  @keyframes cfOut{ 0%{ opacity:.95; transform:scale(.32); } 100%{ opacity:0; transform:scale(1.65); } }
+
+  /* 入场转场：爆出 / 砸下 / 翻牌 / 甩入 / 侧滑 / 发牌 / 重压 / 展开 */
+  @keyframes cardBurst{
+    0%{ opacity:0; transform:translate(-50%,-50%) scale(.18) rotate(-10deg); filter:blur(12px) brightness(2.6); }
+    55%{ opacity:1; transform:translate(-50%,-50%) scale(1.1) rotate(2deg); filter:blur(0) brightness(1.25); }
+    78%{ transform:translate(-50%,-50%) scale(.97) rotate(-.6deg); }
+    100%{ opacity:1; transform:translate(-50%,-50%) scale(1) rotate(0deg); filter:blur(0) brightness(1); }
+  }
+  @keyframes cardDrop{
+    0%{ opacity:0; transform:translate(-50%,-118%) scale(.8) rotate(-7deg); filter:blur(8px); }
+    58%{ opacity:1; transform:translate(-50%,-46%) scale(1.05) rotate(1.6deg); filter:blur(0); }
+    76%{ transform:translate(-50%,-52%) scale(.98) rotate(-.5deg); }
+    100%{ opacity:1; transform:translate(-50%,-50%) scale(1) rotate(0deg); filter:blur(0); }
+  }
+  @keyframes cardFlip{
+    0%{ opacity:0; transform:translate(-50%,-50%) perspective(900px) rotateY(-96deg) scale(.9); }
+    70%{ opacity:1; transform:translate(-50%,-50%) perspective(900px) rotateY(9deg) scale(1.02); }
+    100%{ opacity:1; transform:translate(-50%,-50%) perspective(900px) rotateY(0deg) scale(1); }
+  }
+  @keyframes cardSpin{
+    0%{ opacity:0; transform:translate(-50%,-50%) rotate(-212deg) scale(.42); }
+    68%{ opacity:1; transform:translate(-50%,-50%) rotate(9deg) scale(1.05); }
+    100%{ opacity:1; transform:translate(-50%,-50%) rotate(0deg) scale(1); }
+  }
+  @keyframes cardSlide{
+    0%{ opacity:0; transform:translate(46%,-50%) rotate(18deg) scale(.9); }
+    70%{ opacity:1; transform:translate(-53%,-50%) rotate(-2.5deg) scale(1.03); }
+    100%{ opacity:1; transform:translate(-50%,-50%) rotate(0deg) scale(1); }
+  }
+  @keyframes cardDeal{
+    0%{ opacity:0; transform:translate(-50%,52%) rotate(-34deg) scale(.76); }
+    64%{ opacity:1; transform:translate(-50%,-53%) rotate(4.5deg) scale(1.05); }
+    100%{ opacity:1; transform:translate(-50%,-50%) rotate(0deg) scale(1); }
+  }
+  @keyframes cardSlam{
+    0%{ opacity:0; transform:translate(-50%,-50%) scale(2.15) rotate(7deg); filter:blur(18px); }
+    40%{ opacity:1; transform:translate(-50%,-50%) scale(.9) rotate(-2deg); filter:blur(0); }
+    60%{ transform:translate(-50%,-50%) scale(1.04) rotate(1deg); }
+    100%{ opacity:1; transform:translate(-50%,-50%) scale(1) rotate(0deg); }
+  }
+  @keyframes cardUnfold{
+    0%{ opacity:1; clip-path:circle(0% at 50% 46%); transform:translate(-50%,-50%) scale(.92); }
+    42%{ clip-path:circle(76% at 50% 46%); transform:translate(-50%,-50%) scale(1.06); }
+    100%{ opacity:1; clip-path:circle(140% at 50% 46%); transform:translate(-50%,-50%) scale(1); }
+  }
+  #rp-card.on.tr-burst{ animation:cardBurst .62s cubic-bezier(.16,1,.3,1) both; }
+  #rp-card.on.tr-drop{ animation:cardDrop .7s cubic-bezier(.18,.9,.24,1) both; }
+  #rp-card.on.tr-flip{ animation:cardFlip .72s cubic-bezier(.2,.85,.25,1) both; }
+  #rp-card.on.tr-spin{ animation:cardSpin .78s cubic-bezier(.16,1,.3,1) both; }
+  #rp-card.on.tr-slide{ animation:cardSlide .66s cubic-bezier(.2,.9,.2,1) both; }
+  #rp-card.on.tr-deal{ animation:cardDeal .7s cubic-bezier(.2,.9,.22,1) both; }
+  #rp-card.on.tr-slam{ animation:cardSlam .56s cubic-bezier(.2,.9,.2,1) both; }
+  #rp-card.on.tr-unfold{ animation:cardUnfold .58s cubic-bezier(.2,.9,.2,1) both; }
+
+  /* 终章大字 */
+  #rp-final{
+    position:fixed; left:0; right:0; top:44%; z-index:32;
+    text-align:center; pointer-events:none; opacity:0;
+    transform:translateY(-50%) scale(1.9); filter:blur(10px);
+  }
+  #rp-final.on{ animation:finalIn .78s cubic-bezier(.16,1,.3,1) forwards; }
+  #rp-final b{
+    display:block;
+    font:700 clamp(44px,15vw,96px)/1 "Songti SC","PingFang SC",serif;
+    letter-spacing:.1em;
+    background:linear-gradient(180deg,#fff6d8 0%,#ffd270 46%,#c98a1e 100%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter:drop-shadow(0 0 26px rgba(255,180,60,.75)) drop-shadow(0 8px 30px rgba(0,0,0,.8));
+  }
+  #rp-final i{
+    display:block; margin-top:14px;
+    font:600 12px/1.5 ui-monospace,monospace; letter-spacing:.18em;
+    color:rgba(255,236,196,.95); font-style:normal; font-weight:700;
+    text-shadow:0 2px 12px rgba(0,0,0,.98), 0 0 30px rgba(0,0,0,.9), 0 0 18px rgba(255,180,70,.55);
+  }
+  @keyframes finalIn{
+    0%{ opacity:0; transform:translateY(-50%) scale(2.1); filter:blur(14px); }
+    55%{ opacity:1; transform:translateY(-50%) scale(.96); filter:blur(0); }
+    72%{ transform:translateY(-50%) scale(1.03); }
+    100%{ opacity:1; transform:translateY(-50%) scale(1); filter:blur(0); }
+  }
+
+  /* 撕开：两片红包皮从中间滑开，缝里透出光 */
+  #rp-split{
+    position:fixed; inset:0; z-index:38; pointer-events:none; opacity:0;
+    transition:opacity .18s linear;
+  }
+  #rp-split i{
+    position:absolute; top:0; bottom:0; width:51%;
+    background:linear-gradient(165deg,#3c0709 0%,#1b0305 60%,#2a0407 100%);
+    transition:transform .5s cubic-bezier(.55,0,.9,.45);
+    will-change:transform;
+  }
+  #rp-split .l{ left:0; box-shadow:inset -3px 0 0 rgba(255,201,74,.55), inset -26px 0 46px -18px rgba(255,180,70,.6); }
+  #rp-split .r{ right:0; box-shadow:inset 3px 0 0 rgba(255,201,74,.55), inset 26px 0 46px -18px rgba(255,180,70,.6); }
+  #rp-split.on .l{ transform:translateX(-103%) rotate(-1.6deg); }
+  #rp-split.on .r{ transform:translateX(103%) rotate(1.6deg); }
+
+  /* 撕裂：把当前这一帧截图，沿着锯齿缝裁成两半，各自飞走 */
+  #rp-tear{
+    position:fixed; inset:0; z-index:26; pointer-events:none; opacity:0;
+    transition:opacity .14s linear;
+  }
+  #rp-tear i{
+    position:absolute; inset:0; display:block;
+    background-repeat:no-repeat; background-size:100% 100%;
+    will-change:transform;
+  }
+  #rp-tear.on .l{ transform:translate(-46%, 1.5%) rotate(-3deg) scale(1.05); transition:transform .92s cubic-bezier(.5,0,.92,.45); }
+  #rp-tear.on .r{ transform:translate(46%, -1.5%) rotate(3deg) scale(1.05); transition:transform .92s cubic-bezier(.5,0,.92,.45); }
+  #rp-tear .seam{
+    position:absolute; top:0; bottom:0; left:50%; width:4px; margin-left:-2px;
+    background:linear-gradient(180deg, transparent, #fff6d8 20%, #ffc94a 50%, #fff6d8 80%, transparent);
+    filter:blur(5px); opacity:0;
+  }
+  #rp-tear.on .seam{ animation:seamOut .5s ease-out forwards; }
+  @keyframes seamOut{
+    0%{ opacity:1; transform:scaleX(3); }
+    100%{ opacity:0; transform:scaleX(.2); }
+  }
+
+  /* 整屏过载：冲击瞬间把饱和度/对比度顶上去，比抖屏"响"得多 */
+  #rp-stage.fx-hit{ filter:saturate(2.05) contrast(1.28) brightness(1.08); }
+  #rp-stage{ transition:filter .16s linear; }
+
+  /* 顿帧时压一层极浅的暖白，让"停住"有实体感 */
+  #rp-freeze{
+    position:fixed; inset:0; z-index:39; pointer-events:none; opacity:0;
+    background:radial-gradient(circle at 50% 48%, rgba(255,240,210,.32), rgba(255,170,80,.06) 42%, transparent 66%);
+    mix-blend-mode:screen;
+  }
+  #rp-freeze.on{ opacity:1; }
+
+  /* 黑场（撕开前压黑 0.13s，制造对比） */
+  #rp-black{
+    position:fixed; inset:0; z-index:40; background:#000;
+    opacity:0; pointer-events:none;
+  }
+
+  /* 白闪 / 冲击波 */
+  #rp-shock{
+    position:fixed; inset:0; z-index:41; pointer-events:none; opacity:0;
+    background:radial-gradient(circle at 50% 48%, rgba(255,244,215,.92) 0%, rgba(255,180,70,.5) 26%, transparent 62%);
+    mix-blend-mode:screen;
+  }
+  #rp-shock.on{ animation:shockHit .5s ease-out; }
+  @keyframes shockHit{
+    0%{ opacity:1; transform:scale(.6); }
+    46%{ opacity:.55; }
+    100%{ opacity:0; transform:scale(1.5); }
+  }
+
+  /* 右上角实时摄像头（镜像） */
+  #rp-camwrap{
+    display:none;
+    position:fixed; top:calc(12px + env(safe-area-inset-top)); right:12px;
+    z-index:24; width:116px; height:88px; overflow:hidden;
+    border:1px solid rgba(255,201,74,.55);
+    background:#0a0203;
+    clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+    box-shadow:0 0 24px -8px rgba(255,160,60,.6);
+  }
+  #rp-camwrap video{
+    width:100%; height:100%; object-fit:cover; display:block;
+    transform:scaleX(-1);      /* selfieMode 的坐标是镜像的，画面也必须镜像才对得上 */
+    opacity:.82;
+    filter:saturate(.85) contrast(1.05);
+  }
+  #rp-camwrap i{
+    position:absolute; left:6px; bottom:5px;
+    font:600 8px/1 ui-monospace,monospace; letter-spacing:.22em;
+    color:#ff5a4a; font-style:normal; text-shadow:0 0 8px rgba(255,60,50,.9);
+    display:flex; align-items:center; gap:4px;
+  }
+  #rp-camwrap i::before{
+    content:''; width:5px; height:5px; border-radius:50%; background:#ff3b30;
+    box-shadow:0 0 8px #ff3b30; animation:liveDot 1.4s ease-in-out infinite;
+  }
+  @keyframes liveDot{ 0%,100%{opacity:1} 50%{opacity:.25} }
+  #rp-camwrap::after{
+    content:''; position:absolute; inset:0; pointer-events:none;
+    background:repeating-linear-gradient(to bottom, rgba(255,255,255,.06) 0 1px, transparent 1px 3px);
+  }
+
+  /* 全屏手部骨架层 */
+  #rp-hand{
+    position:fixed; inset:0; z-index:23; width:100%; height:100%;
+    pointer-events:none;
+  }
+
+  /* 加载 */
+  #rp-loader{
+    position:fixed; inset:0; z-index:60; background:#050406;
+    display:flex; align-items:center; justify-content:center;
+    font-size:11px; letter-spacing:.4em; color:rgba(255,201,74,.62);
+    transition:opacity .7s ease, visibility .7s;
+  }
+  #rp-loader.gone{ opacity:0; visibility:hidden; }
+
+  #rp-cam{
+    position:fixed; left:50%; top:50%; transform:translate(-50%,-50%);
+    z-index:70; padding:16px 30px;
+    border:1px solid rgba(255,201,74,.7);
+    background:rgba(10,3,5,.94); color:var(--gold);
+    font:600 13px/1 "PingFang SC",system-ui,sans-serif; letter-spacing:.18em;
+    cursor:pointer;
+    clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px);
+  }
+
+  /* 横屏：卡片靠右，别挡住红包 */
+  @media (min-aspect-ratio: 1/1){
+    #rp-card{ left:72%; top:50%; }
+    #rp-pad{ justify-content:flex-end; padding-right:24px; }
+    #rp-hint{ left:24px; right:auto; text-align:left; bottom:calc(104px + env(safe-area-inset-bottom)); }
+  }
+  /* 极窄屏：按钮更小 */
+  @media (max-width: 360px){
+    #rp-pad button{ font-size:10px; padding:9px 0; }
+    #rp-hint{ font-size:11px; }
+  }
+</style>
+</head>
+<body>
+  <div id="rp-stage"></div>
+
+  <div id="rp-top">
+    <b>赛博红包</b>
+    <span>本设备从未通过校准</span>
+  </div>
+
+  <div id="rp-hint">握拳 · 把红包叫出来</div>
+  <div id="rp-dbg">初始化…</div>
+
+  <div id="rp-pad">
+    <button id="b-env">唤红包</button>
+    <button id="b-rain">撕开</button>
+    <button id="b-card">抽一张</button>
+    <button id="b-infl">鼓起来</button>
+    <button id="b-fin">拍碎</button>
+  </div>
+
+  <div id="rp-cardburst"></div>
+
+  <div id="rp-card">
+    <div class="egg-glow"></div>
+    <div class="paper">
+      <div class="head">
+        <div class="seal">赛博红包 · 已发放</div>
+      </div>
+      <div class="kamo">(๑•̀ㅂ•́)و✧</div>
+      <div class="amt">¥0.00</div>
+      <div class="sub">等待到账</div>
+      <div class="kamo2">～ ♡ ～</div>
+      <div class="rule"></div>
+      <div class="sticker">🧧 ✨ 🍬</div>
+      <div class="note">本券不可兑现 · 最终解释权归本机所有<br>如对结果有异议，请自行反省</div>
+      <div class="serial">NO. 0000 0000</div>
+      <div class="tear"></div>
+    </div>
+  </div>
+
+  <div id="rp-final"><b>恭喜发财</b><i>¥0.00</i></div>
+
+  <div id="rp-camwrap"><video id="rp-video" playsinline muted></video><i>LIVE</i></div>
+  <canvas id="rp-hand"></canvas>
+
+  <div id="rp-tear"><i class="l"></i><i class="r"></i><b class="seam"></b></div>
+
+  <div id="rp-split"><i class="l"></i><i class="r"></i></div>
+  <div id="rp-freeze"></div>
+
+  <div id="rp-black"></div>
+  <div id="rp-shock"></div>
+  <div id="rp-loader">正在通电</div>
+
+  <script type="module" src="/src/rp-main.js"></script>
+</body>
+</html>
